@@ -70,8 +70,6 @@ city_sizes = [5, 8, 10, 12, 20, 50, 100]
 iterations = 100000
 trials = 10
 
-os.makedirs("results", exist_ok=True)
-
 output_file = "results/mc_results.csv"
 
 fields = [
