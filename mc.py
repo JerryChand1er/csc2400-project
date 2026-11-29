@@ -94,9 +94,9 @@ with open(output_file, "w", newline="") as file:
         for trial in range(1, trials + 1):
 
             # generate a random seed for each trial
-            #seed = random.SystemRandom().randrange(0, 2**32)
+            seed = random.SystemRandom().randrange(0, 2**32)
             # benchmark
-            seed = 41 + trial
+            #seed = 41 + trial
 
             route, distance, execution_time = monte_carlo_tsp(
                 filename,

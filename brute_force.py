@@ -1,289 +1,168 @@
 
-"""
-Brute-force Traveling Salesperson Problem (TSP)
-
-Expected CSV filenames: cities_10.csv, cities_50.csv, cities_100.csv
-Each CSV must contain columns: city_id, x, y
-
-Run: python brute_force.py
-"""
-
 import csv
 import itertools
 import math
 import time
-from pathlib import Path
+import json
+import os
 
 
-def load_cities(csv_file):
-    """Read city IDs and coordinates from the CSV file."""
+def load_cities(filename):
     cities = []
 
-    with open(csv_file, "r", newline="", encoding="utf-8-sig") as file:
+    with open(filename, "r", newline="", encoding="utf-8-sig") as file:
         reader = csv.DictReader(file)
-
-        required_columns = {"city_id", "x", "y"}
-        if not required_columns.issubset(reader.fieldnames or []):
-            raise ValueError("CSV must contain the columns: city_id, x, y")
 
         for row in reader:
             cities.append({
                 "id": int(row["city_id"]),
                 "x": float(row["x"]),
-                "y": float(row["y"]),
+                "y": float(row["y"])
             })
-
-    if len(cities) < 2:
-        raise ValueError("The dataset must contain at least two cities.")
-
-    if len(cities) != len({city["id"] for city in cities}):
-        raise ValueError("Each city_id must be unique.")
 
     return cities
 
 
-def calculate_distance(city_a, city_b):
-    """Calculate Euclidean distance between two cities."""
-    x_difference = city_a["x"] - city_b["x"]
-    y_difference = city_a["y"] - city_b["y"]
+def calculate_distance(city1, city2):
+    return math.sqrt(
+        (city1["x"] - city2["x"]) ** 2 +
+        (city1["y"] - city2["y"]) ** 2
+    )
 
-    return math.sqrt(x_difference ** 2 + y_difference ** 2)
 
+def calculate_route_distance(route, distance_matrix):
+    total_distance = 0
 
-def calculate_tour_distance(route, distance_matrix):
-    """Calculate the complete round trip."""
-    total_distance = 0.0
+    for i in range(len(route)):
+        current_city = route[i]
+        next_city = route[(i + 1) % len(route)]
 
-    for index in range(len(route) - 1):
-        total_distance += distance_matrix[route[index]][route[index + 1]]
-
-    total_distance += distance_matrix[route[-1]][route[0]]
+        total_distance += distance_matrix[current_city][next_city]
 
     return total_distance
 
 
+def validate_route(route, cities):
+    city_ids = {city["id"] for city in cities}
+
+    return (
+        len(route) == len(cities) + 1
+        and route[0] == route[-1]
+        and set(route[:-1]) == city_ids
+        and len(route[:-1]) == len(city_ids)
+    )
+
+
 def brute_force_tsp(cities):
-    """Check every route, keeping the first city fixed."""
     city_ids = [city["id"] for city in cities]
 
+    # Build distance matrix before timing the algorithm.
     distance_matrix = {}
 
-    for city_a in cities:
-        distance_matrix[city_a["id"]] = {}
+    for city1 in cities:
+        distance_matrix[city1["id"]] = {}
 
-        for city_b in cities:
-            distance_matrix[city_a["id"]][city_b["id"]] = (
-                calculate_distance(city_a, city_b)
+        for city2 in cities:
+            distance_matrix[city1["id"]][city2["id"]] = (
+                calculate_distance(city1, city2)
             )
 
     start_city = city_ids[0]
     remaining_cities = city_ids[1:]
 
-    shortest_route = None
-    shortest_distance = float("inf")
+    best_route = None
+    best_distance = float("inf")
     routes_checked = 0
 
-    for city_order in itertools.permutations(remaining_cities):
-        route = (start_city,) + city_order
+    start_time = time.perf_counter()
 
-        route_distance = calculate_tour_distance(
+    # Check every possible ordering of the remaining cities.
+    for permutation in itertools.permutations(remaining_cities):
+        route = [start_city] + list(permutation)
+
+        distance = calculate_route_distance(
             route, distance_matrix
         )
 
         routes_checked += 1
 
-        if route_distance < shortest_distance:
-            shortest_distance = route_distance
-            shortest_route = route
+        if distance < best_distance:
+            best_distance = distance
+            best_route = route.copy()
 
-    return (
-        list(shortest_route) + [start_city],
-        shortest_distance,
-        routes_checked
-    )
+    runtime = time.perf_counter() - start_time
 
+    # Close the route by returning to the starting city.
+    best_route.append(start_city)
 
-def validate_route(route, cities):
-    """Check whether the route visits every city exactly once."""
-    city_ids = [city["id"] for city in cities]
-
-    if len(route) != len(cities) + 1:
-        return False
-
-    if route[0] != route[-1]:
-        return False
-
-    if sorted(route[:-1]) != sorted(city_ids):
-        return False
-
-    return True
+    return best_route, best_distance, routes_checked, runtime
 
 
-def run_trials(cities, num_trials):
-    """Run the brute-force algorithm multiple times."""
-    results = []
+# Run the algorithm
+city_sizes = [5, 8, 10, 12]
 
-    for trial in range(1, num_trials + 1):
-        start_time = time.perf_counter()
+trials = 1
 
-        best_route, best_distance, routes_checked = brute_force_tsp(cities)
+os.makedirs("results", exist_ok=True)
 
-        end_time = time.perf_counter()
-        runtime = end_time - start_time
+output_file = "results/bf_results.csv"
 
-        valid_route = validate_route(best_route, cities)
+fields = [
+    "num_cities",
+    "trial",
+    "seed",
+    "runtime_seconds",
+    "route_distance",
+    "valid_route",
+    "best_route"
+]
 
-        results.append({
-            "num_cities": len(cities),
-            "trial": trial,
-            "runtime_seconds": runtime,
-            "route_distance": best_distance,
-            "routes_checked": routes_checked,
-            "valid_route": valid_route,
-            "best_route": " -> ".join(map(str, best_route))
-        })
+with open(output_file, "w", newline="") as file:
+    writer = csv.DictWriter(file, fieldnames=fields)
+    writer.writeheader()
 
-        print(
-            f"Trial {trial}: Runtime = {runtime:.6f} seconds, "
-            f"Distance = {best_distance:.2f}, "
-            f"Valid = {valid_route}"
-        )
+    for size in city_sizes:
+        filename = f"data/cities_{size}.csv"
 
-    return results
+        print(f"\nLoading {size}-city dataset...")
 
+        cities = load_cities(filename)
 
-def calculate_average_performance(results):
-    """Calculate average and overall performance."""
-    runtimes = [result["runtime_seconds"] for result in results]
-    distances = [result["route_distance"] for result in results]
+        if len(cities) != size:
+            print(f"ERROR: Expected {size} cities, found {len(cities)}.")
+            continue
 
-    valid_count = sum(result["valid_route"] for result in results)
+        possible_routes = math.factorial(size - 1)
 
-    return {
-        "total_trials": len(results),
-        "average_runtime": sum(runtimes) / len(runtimes),
-        "average_distance": sum(distances) / len(distances),
-        "best_distance": min(distances),
-        "worst_distance": max(distances),
-        "average_validity": (valid_count / len(results)) * 100
-    }
+        print(f"Possible routes: {possible_routes:,}")
+        print(f"Running Brute Force for {size} cities...")
 
+        for trial in range(1, trials + 1):
 
-def save_all_results(trial_results, summary, output_file):
-    """Save individual trials and summary information into one CSV."""
-    fields = [
-        "result_type",
-        "num_cities",
-        "trial",
-        "runtime_seconds",
-        "route_distance",
-        "routes_checked",
-        "valid_route",
-        "best_route",
-        "total_trials",
-        "average_runtime",
-        "average_distance",
-        "best_distance",
-        "worst_distance",
-        "average_validity"
-    ]
-
-    with open(output_file, "w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=fields)
-
-        writer.writeheader()
-
-        # Save individual trial results.
-        for result in trial_results:
-            row = {"result_type": "TRIAL"}
-            row.update(result)
-            writer.writerow(row)
-
-        # Save average performance.
-        summary_row = {"result_type": "SUMMARY"}
-        summary_row.update(summary)
-        summary_row["num_cities"] = trial_results[0]["num_cities"]
-
-        writer.writerow(summary_row)
-
-
-def main():
-    print("Traveling Salesperson Problem - Brute Force")
-    print("Available datasets: 5, 8, 10, 12, 20, 50, or 100 cities")
-
-    # Select dataset
-    while True:
-
-        selection = input(
-            "How many cities do you want to use? "
-        ).strip()
-
-        if selection in {"5", "8", "10", "12", "20", "50", "100"}:
-            break
-
-        print("Please enter 5, 8, 10, 12, 20, 50, or 100.")
-
-    csv_file = Path(__file__).with_name(f"cities_{selection}.csv")
-
-    if not csv_file.exists():
-        print(f"Error: Could not find {csv_file.name}.")
-        print("Place the CSV file in the same folder as brute_force.py.")
-        return
-
-    try:
-        cities = load_cities(csv_file)
-
-        if len(cities) != int(selection):
-            print(
-                f"Error: {csv_file.name} contains {len(cities)} cities, "
-                f"not {selection}."
+            route, distance, routes_checked, execution_time = (
+                brute_force_tsp(cities)
             )
-            return
 
-        if len(cities) > 12:
-            possible_routes = math.factorial(len(cities) - 1)
+            valid = validate_route(route, cities)
 
-            print("\nWARNING: Brute force checks (n - 1)! routes.")
-            print(f"This dataset requires checking {possible_routes:,} routes.")
-            print("The search may take an impractically long time.")
+            # Save results using the same format as Genetic and MC.
+            writer.writerow({
+                "num_cities": size,
+                "trial": trial,
+                "seed": 42,
+                "runtime_seconds": execution_time,
+                "route_distance": distance,
+                "valid_route": valid,
+                "best_route": json.dumps(route)
+            })
 
-            confirmation = input("Continue anyway? (y/n): ").strip().lower()
+            file.flush()
 
-            if confirmation != "y":
-                print("Search cancelled.")
-                return
+            print(f"\nResults for {size} Cities - Trial {trial}")
+            print("Best Route:", route)
+            print("Total Distance:", round(distance, 2))
+            print("Execution Time:", round(execution_time, 4), "seconds")
+            print("Routes Checked:", routes_checked)
+            print("Valid Route:", valid)
 
-        num_trials = 10
-
-        print(f"\nRunning {num_trials} trials...\n")
-
-        results = run_trials(cities, num_trials)
-
-        summary = calculate_average_performance(results)
-
-        print("\nBRUTE-FORCE TSP RESULTS")
-        print("-----------------------")
-        print(f"Dataset: {csv_file.name}")
-        print(f"Cities: {len(cities)}")
-        print(f"Total trials: {summary['total_trials']}")
-        print(f"Average runtime: {summary['average_runtime']:.6f} seconds")
-        print(f"Average distance: {summary['average_distance']:.2f}")
-        print(f"Best distance: {summary['best_distance']:.2f}")
-        print(f"Worst distance: {summary['worst_distance']:.2f}")
-        print(f"Valid routes: {summary['average_validity']:.1f}%")
-
-        results_folder = Path(__file__).with_name("results")
-        results_folder.mkdir(exist_ok=True)
-
-        output_file = results_folder / "bf_results.csv"
-
-        save_all_results(results, summary, output_file)
-
-        print(f"\nAll results saved to: {output_file}")
-
-    except (ValueError, KeyError) as error:
-        print(f"Error: {error}")
-
-
-if __name__ == "__main__":
-    main()
+print("\nResults saved to results/bf_results.csv")

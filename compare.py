@@ -7,9 +7,7 @@ import pandas as pd
 RESULT_FILES = {
     "Genetic": "results/genetic_results.csv",
     "Monte Carlo": "results/mc_results.csv",
-
-    # uncomment when Brute Force results are ready
-    # "Brute Force": "results/bf_results.csv"
+    "Brute Force": "results/bf_results.csv"
 }
 
 
